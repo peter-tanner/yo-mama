@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pressure Altitude – last 15s</title>
+    <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+    <style>
+      html,
+      body {
+        height: 100%;
+      }
+      body {
+        margin: 0;
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto,
+          Ubuntu, Cantarell, Noto Sans, Helvetica Neue, Arial,
+          "Apple Color Emoji", "Segoe UI Emoji";
+        background: #f6f7fb;
+        color: #0f172a;
+      }
+      .wrap {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 24px;
+      }
+      .card {
+        background: #fff;
+        border-radius: 16px;
+        box-shadow: 0 10px 25px rgba(2, 6, 23, 0.06);
+        padding: 16px;
+      }
+      .row {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: 12px;
+      }
+      .pill {
+        font-size: 12px;
+        padding: 6px 10px;
+        border-radius: 999px;
+        background: #eef2ff;
+        color: #3730a3;
+      }
+      .muted {
+        color: #64748b;
+        font-size: 12px;
+      }
+      canvas {
+        width: 100% !important;
+        height: 420px !important;
+      }
+      a {
+        color: #2563eb;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="row">
+        <h1 style="font-size: 22px; margin: 0">
+          Pressure Altitude (m) – last 15 seconds
+        </h1>
+        <span class="pill">Datastream 1</span>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="muted" id="status">Connecting…</div>
+          <div class="muted">
+            Source:
+            <a
+              href="https://api.openfloodgauge.com/FROST-Server/v1.1/Datastreams(1)/Observations"
+              target="_blank"
+              rel="noreferrer"
+              >FROST Observations</a
+            >
+          </div>
+        </div>
+        <canvas id="chart"></canvas>
+      </div>
+    </div>
+
+    <script>
+      const ENDPOINT =
+        "https://api.openfloodgauge.com/FROST-Server/v1.1/Datastreams(1)/Observations";
+      const statusEl = document.getElementById("status");
+      const ctx = document.getElementById("chart");
+
+      const chart = new Chart(ctx, {
+        type: "line",
+        data: {
+          labels: [],
+          datasets: [
+            {
+              label: "pressure_alt (m)",
+              data: [],
+              tension: 0.25,
+              pointRadius: 0,
+              borderWidth: 2,
+            },
+          ],
+        },
+        options: {
+          animation: false,
+          responsive: true,
+          scales: {
+            x: {
+              ticks: { maxRotation: 0 },
+              title: { display: true, text: "time (local)" },
+            },
+            y: { title: { display: true, text: "meters" } },
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: { mode: "nearest", intersect: false },
+          },
+        },
+      });
+
+      async function load() {
+        const since = new Date(Date.now() - 15000).toISOString();
+        const p = new URLSearchParams();
+        p.set("$select", "phenomenonTime,result");
+        p.set("$filter", `phenomenonTime ge ${since}`);
+        p.set("$orderby", "phenomenonTime asc");
+        p.set("$top", "200");
+        const url = `${ENDPOINT}?${p.toString()}`;
+        statusEl.textContent = "Fetching…";
+        try {
+          const res = await fetch(url, { cache: "no-store" });
+          if (!res.ok) throw new Error(res.status + " " + res.statusText);
+          const json = await res.json();
+          const now = Date.now();
+          const rows = (json.value || [])
+            .map((d) => ({
+              t: new Date(d.phenomenonTime),
+              v: d?.result?.pressure_alt,
+            }))
+            .filter(
+              (d) => typeof d.v === "number" && now - d.t.getTime() <= 15000
+            );
+
+          chart.data.labels = rows.map((r) => r.t.toLocaleTimeString());
+          chart.data.datasets[0].data = rows.map((r) => r.v);
+          chart.update();
+          statusEl.textContent = rows.length
+            ? `Updated ${new Date().toLocaleTimeString()}`
+            : "No points in last 15s";
+        } catch (e) {
+          statusEl.textContent = "Error: " + (e.message || e);
+        }
+      }
+
+      load();
+      setInterval(load, 1000);
+    </script>
+  </body>
+</html>
